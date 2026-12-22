@@ -18,7 +18,7 @@
  * lui qui reprend et envoie les fichiers mis en attente, exactement comme sur
  * l'écran réel une fois la base créée.
  */
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
@@ -142,9 +142,22 @@ describe('KnowledgeBaseCreatePage — création avec documents en attente', () =
 
     await user.click(screen.getByRole('button', { name: fr['kb.create.submit'] }));
 
-    // Preuve que la base a bien été atteinte : la sonde de détail, montée
-    // seulement une fois la navigation faite, finit par afficher les deux
-    // fichiers envoyés.
+    // Preuve que la base a bien été atteinte : les deux envois partent de la
+    // sonde de détail, montée seulement une fois la navigation faite. On attend
+    // ces appels eux-mêmes : les noms de fichiers, déjà affichés par le
+    // formulaire avant l'envoi, ne le prouvent pas (sur une machine lente, les
+    // assertions passaient avant les appels `.../documents/ingest`).
+    const ingestIndexesOf = (): number[] =>
+      fetchMock.mock.calls
+        .map(([reqInput, reqInit], index) =>
+          methodOf(reqInit) === 'POST' && urlOf(reqInput).includes('/documents/ingest')
+            ? index
+            : -1,
+        )
+        .filter((index) => index !== -1);
+    await waitFor(() => {
+      expect(ingestIndexesOf()).toHaveLength(2);
+    });
     await screen.findByText('un.pdf');
     await screen.findByText('deux.pdf');
 
@@ -152,11 +165,7 @@ describe('KnowledgeBaseCreatePage — création avec documents en attente', () =
       ([reqInput, reqInit]) =>
         methodOf(reqInit) === 'POST' && urlOf(reqInput).endsWith('/v1/knowledge-bases'),
     );
-    const ingestIndexes = fetchMock.mock.calls
-      .map(([reqInput, reqInit], index) =>
-        methodOf(reqInit) === 'POST' && urlOf(reqInput).includes('/documents/ingest') ? index : -1,
-      )
-      .filter((index) => index !== -1);
+    const ingestIndexes = ingestIndexesOf();
 
     expect(creationIndex).toBeGreaterThanOrEqual(0);
     expect(ingestIndexes).toHaveLength(2);
